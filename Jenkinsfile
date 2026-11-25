@@ -25,5 +25,22 @@ pipeline {
                 '''
             }
         }
+
+        stage('Tests') {
+            steps {
+                sh '''
+                    set -e
+                    .venv-jenkins/bin/python -m py_compile api/main.py mlops/src/*.py
+                    .venv-jenkins/bin/python -c "
+import sys; sys.path.insert(0, 'mlops/src')
+import features as f
+assert f.FEATURES == ['cpu_usage_percent', 'cpu_change_1m', 'cpu_change_5m']
+d = f.live_features(50, 40, 10)
+assert d['cpu_change_1m'] == 10 and d['cpu_change_5m'] == 40
+print('Tests OK')
+"
+                '''
+            }
+        }
     }
 }
