@@ -9,3 +9,9 @@ mlartifacts/
 mlops/data/
 .DS_Store
 .venv-jenkins/
+
+# Sauvegardes et modeles generes (le modele vient du registre MLflow)
+*.bak
+mlflow.db.backup-*
+mlops/models/*.pkl
+mlops/models/model_info.json
