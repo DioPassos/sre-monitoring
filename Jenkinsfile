@@ -42,5 +42,32 @@ print('Tests OK')
                 '''
             }
         }
+
+        stage('Monitoring Check') {
+            steps {
+                sh '''
+                    set -e
+                    echo -n "Prometheus : "
+                    curl -fsS http://127.0.0.1:9090/-/healthy
+                    echo
+                    echo -n "Node Exporter (compteurs CPU) : "
+                    curl -fsS http://127.0.0.1:9100/metrics | grep -c '^node_cpu_seconds_total'
+                    echo -n "Grafana : "
+                    curl -fsS http://127.0.0.1:3000/api/health
+                    echo
+                    .venv-jenkins/bin/python -c "
+import json, urllib.request, urllib.parse
+def q(query):
+    url = 'http://127.0.0.1:9090/api/v1/query?' + urllib.parse.urlencode({'query': query})
+    return json.load(urllib.request.urlopen(url, timeout=10))['data']['result']
+up = q('up{job=\\"node\\"}')[0]['value'][1]
+print('Cible node collectee par Prometheus :', 'UP' if up == '1' else 'DOWN')
+assert up == '1'
+cpu = float(q('100 * (1 - avg(rate(node_cpu_seconds_total{mode=\\"idle\\"}[5m])))')[0]['value'][1])
+print(f'CPU actuel (moyenne 5 min) : {cpu:.2f} %')
+"
+                '''
+            }
+        }
     }
 }
