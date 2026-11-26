@@ -106,5 +106,17 @@ print('MAE modele = %.2f | MAE persistance = %.2f | R2 = %.3f' % (m['MAE'], m['p
                 '''
             }
         }
+        stage('Build Docker Image') {
+            steps {
+                sh '''
+                    set -e
+                    docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} .
+                    echo "===== MODELE CONTENU DANS L'IMAGE ${IMAGE_NAME}:${BUILD_NUMBER} ====="
+                    docker run --rm ${IMAGE_NAME}:${BUILD_NUMBER} cat /app/mlops/models/model_info.json
+                    echo
+                    docker images ${IMAGE_NAME}:${BUILD_NUMBER} --format 'Taille de l image : {{.Size}}'
+                '''
+            }
+        }
     }
 }
