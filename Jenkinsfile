@@ -87,5 +87,24 @@ print(f'CPU actuel (moyenne 5 min) : {cpu:.2f} %')
                 '''
             }
         }
+
+        stage('MLflow Registry') {
+            steps {
+                sh '''
+                    set -e
+                    curl -fsS http://127.0.0.1:5000/health
+                    echo
+                    .venv-jenkins/bin/python mlops/src/fetch_production_model.py
+                    .venv-jenkins/bin/python -c "
+import json
+from mlflow import MlflowClient
+info = json.load(open('mlops/models/model_info.json'))
+m = MlflowClient().get_run(info['run_id']).data.metrics
+print('Modele en production : version', info['version'], '| run', info['run_id'])
+print('MAE modele = %.2f | MAE persistance = %.2f | R2 = %.3f' % (m['MAE'], m['persistence_MAE'], m['R2']))
+"
+                '''
+            }
+        }
     }
 }
