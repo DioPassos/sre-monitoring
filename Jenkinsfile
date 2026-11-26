@@ -153,5 +153,46 @@ print('MAE modele = %.2f | MAE persistance = %.2f | R2 = %.3f' % (m['MAE'], m['p
                 '''
             }
         }
+        stage('Smoke Test') {
+            steps {
+                sh 'curl -fsS http://localhost:8000/predict-live; echo'
+            }
+        }
+
+        stage('Monitoring Verification') {
+            steps {
+                sh '''
+                    set -e
+                    .venv-jenkins/bin/python -c "
+import json, time, urllib.request, urllib.parse
+info = json.load(open('mlops/models/model_info.json'))
+def q(query):
+    url = 'http://127.0.0.1:9090/api/v1/query?' + urllib.parse.urlencode({'query': query})
+    return json.load(urllib.request.urlopen(url, timeout=10))['data']['result']
+for i in range(12):
+    up = q('up{job=\\"ai-cloud-api\\"}')
+    versions = [s['metric'].get('version') for s in q('ai_model_info')]
+    if up and up[0]['value'][1] == '1' and info['version'] in versions:
+        print('Prometheus collecte l API : UP | version du modele vue par Prometheus :', info['version'])
+        break
+    time.sleep(5)
+else:
+    raise SystemExit('ECHEC : Prometheus ne voit pas la nouvelle version du modele')
+cpu = float(q('ai_current_cpu_usage_percent')[0]['value'][1])
+pred = float(q('ai_predicted_cpu_usage_percent')[0]['value'][1])
+print(f'Vu par Prometheus : CPU actuel = {cpu:.2f} % | prediction a 5 min = {pred:.2f} %')
+"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            sh '''
+                docker images ${IMAGE_NAME} --format '{{.Tag}}' | grep -E '^[0-9]+$' | sort -n | head -n -5 \
+                    | xargs -r -I{} docker rmi ${IMAGE_NAME}:{} || true
+            '''
+        }
     }
 }
