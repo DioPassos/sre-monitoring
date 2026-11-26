@@ -6,11 +6,17 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '15'))
     }
 
+    parameters {
+        booleanParam(name: 'RETRAIN', defaultValue: false,
+                     description: 'Cocher pour reentrainer le modele sur le jeu de reference (il ne passe en production que s il bat la persistance)')
+    }
+
     environment {
         IMAGE_NAME          = 'ai-cloud-api'
         CONTAINER_NAME      = 'ai-cloud-api'
         PROMETHEUS_URL      = 'http://127.0.0.1:9090/api/v1/query'
         MLFLOW_TRACKING_URI = 'http://127.0.0.1:5000'
+        TEST_CYCLE          = '3'
     }
 
     stages {
@@ -66,6 +72,18 @@ assert up == '1'
 cpu = float(q('100 * (1 - avg(rate(node_cpu_seconds_total{mode=\\"idle\\"}[5m])))')[0]['value'][1])
 print(f'CPU actuel (moyenne 5 min) : {cpu:.2f} %')
 "
+                '''
+            }
+        }
+
+        stage('Train Model') {
+            when { expression { return params.RETRAIN } }
+            steps {
+                sh '''
+                    set -e
+                    curl -fsS http://127.0.0.1:5000/health
+                    echo
+                    .venv-jenkins/bin/python mlops/src/train_reference.py --test-cycle ${TEST_CYCLE} --register
                 '''
             }
         }
