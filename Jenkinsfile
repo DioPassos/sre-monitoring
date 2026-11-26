@@ -118,5 +118,40 @@ print('MAE modele = %.2f | MAE persistance = %.2f | R2 = %.3f' % (m['MAE'], m['p
                 '''
             }
         }
+        stage('Deploy API (with rollback)') {
+            steps {
+                sh '''
+                    set -e
+                    PREVIOUS_IMAGE=$(docker inspect -f '{{.Config.Image}}' ${CONTAINER_NAME} 2>/dev/null || echo none)
+                    echo "Image actuellement en service : $PREVIOUS_IMAGE"
+
+                    docker rm -f ${CONTAINER_NAME} || true
+                    docker run -d --name ${CONTAINER_NAME} --restart unless-stopped --network host \
+                        -e PROMETHEUS_URL=${PROMETHEUS_URL} ${IMAGE_NAME}:${BUILD_NUMBER}
+
+                    OK=0
+                    for i in $(seq 1 12); do
+                        if curl -fsS http://localhost:8000/health && curl -fsS http://localhost:8000/metrics | grep -q '^ai_model_info'; then
+                            OK=1
+                            break
+                        fi
+                        sleep 5
+                    done
+
+                    if [ "$OK" != "1" ]; then
+                        echo "ECHEC : la nouvelle version ne repond pas. Retour a : $PREVIOUS_IMAGE"
+                        docker logs --tail 50 ${CONTAINER_NAME} || true
+                        docker rm -f ${CONTAINER_NAME} || true
+                        if [ "$PREVIOUS_IMAGE" != "none" ]; then
+                            docker run -d --name ${CONTAINER_NAME} --restart unless-stopped --network host \
+                                -e PROMETHEUS_URL=${PROMETHEUS_URL} $PREVIOUS_IMAGE
+                        fi
+                        exit 1
+                    fi
+                    echo
+                    echo "Deploiement reussi : ${IMAGE_NAME}:${BUILD_NUMBER} (precedente : $PREVIOUS_IMAGE)"
+                '''
+            }
+        }
     }
 }

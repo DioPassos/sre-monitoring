@@ -6,3 +6,7 @@ mlflow.db
 mlartifacts
 mlops/data
 .git
+.venv-jenkins
+mlops/reference
+deploy
+*.bak

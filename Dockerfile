@@ -8,7 +8,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY api/ ./api/
 COPY mlops/src/features.py ./mlops/src/features.py
-COPY mlops/models/ ./mlops/models/
+COPY mlops/models/cpu_model.pkl mlops/models/model_info.json ./mlops/models/
 
 EXPOSE 8000
 
