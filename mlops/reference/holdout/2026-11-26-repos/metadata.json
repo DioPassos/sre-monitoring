@@ -1,0 +1,10 @@
+{
+  "start_utc": "2026-11-26T13:06:00+00:00",
+  "end_utc": "2026-11-26T14:22:00+00:00",
+  "points": 305,
+  "step_seconds": 15,
+  "max_gap_seconds": 15.002000093460083,
+  "cpu_query": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])))",
+  "sha256": "e13a75e6f35b2452f2db0300f4906961aeaee8af39e58cfee28d9db43f510cc9",
+  "exported_at_utc": "2026-11-27T16:31:12.424323+00:00"
+}

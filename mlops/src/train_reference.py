@@ -1,12 +1,17 @@
 """Entrainement sur le jeu de reference, evaluation honnete et (option) registre MLflow.
 
 Essai sans enregistrement dans le registre (experience MLflow separee) :
-    .venv/bin/python mlops/src/train_reference.py --data mlops/data/test_partial/cpu_reference.csv \
-        --experiment AI-Cloud-Monitoring-essais
+    .venv/bin/python mlops/src/train_reference.py --test-cycle 3 --experiment AI-Cloud-Monitoring-essais
 Entrainement officiel (enregistre le modele s'il bat la persistance) :
     .venv/bin/python mlops/src/train_reference.py --register
+
+Donnees supplementaires (ajoutees automatiquement si elles existent) :
+    mlops/reference/extra/*/cpu_reference.csv    -> ajoutees a l'entrainement
+    mlops/reference/holdout/*/cpu_reference.csv  -> deuxieme test, jamais vu a l'entrainement
+Les features sont calculees dans chaque fichier separement (jamais a travers un trou).
 """
 import argparse
+import glob
 import json
 import os
 import sys
@@ -42,6 +47,18 @@ def split(df, test_cycle):
     return train, test, method
 
 
+def load_segment(path):
+    """Un fichier = une periode continue : features calculees a l'interieur seulement."""
+    raw = pd.read_csv(path).sort_values("timestamp").reset_index(drop=True)
+    return add_features(raw).dropna(subset=FEATURES + [TARGET])
+
+
+def load_many(pattern):
+    paths = sorted(glob.glob(pattern))
+    frames = [load_segment(p) for p in paths]
+    return (pd.concat(frames, ignore_index=True) if frames else None), paths
+
+
 def scores(y_true, y_pred):
     return {
         "MAE": mean_absolute_error(y_true, y_pred),
@@ -56,6 +73,8 @@ def main():
     parser.add_argument("--test-cycle", type=int, default=4)
     parser.add_argument("--register", action="store_true")
     parser.add_argument("--experiment", default="AI-Cloud-Monitoring")
+    parser.add_argument("--extra", default="mlops/reference/extra/*/cpu_reference.csv")
+    parser.add_argument("--holdout", default="mlops/reference/holdout/*/cpu_reference.csv")
     args = parser.parse_args()
 
     data_path = Path(args.data)
@@ -69,6 +88,12 @@ def main():
         print(f"ERREUR : pas assez de donnees (entrainement : {len(train)}, test : {len(test)}).")
         sys.exit(1)
 
+    main_train_samples = len(train)
+    extra, extra_paths = load_many(args.extra)
+    if extra is not None:
+        train = pd.concat([train, extra], ignore_index=True)
+    holdout, holdout_paths = load_many(args.holdout)
+
     X_train, y_train = train[FEATURES], train[TARGET]
     X_test, y_test = test[FEATURES], test[TARGET]
 
@@ -76,8 +101,12 @@ def main():
     persistence = scores(y_test, X_test["cpu_usage_percent"])
 
     print(f"Donnees : {data_path} | decoupage : {method}")
-    print(f"Exemples : entrainement = {len(train)} | test = {len(test)}")
-    print(f"Persistance          : MAE = {persistence['MAE']:.2f}")
+    print(f"Exemples : entrainement = {len(train)} (dont {len(train) - main_train_samples} venant de "
+          f"{len(extra_paths)} periode(s) supplementaire(s)) | test = {len(test)}")
+    if holdout is not None:
+        hold_persistence = scores(holdout[TARGET], holdout["cpu_usage_percent"])
+        print(f"Deuxieme test (repos reel, {len(holdout)} exemples) : persistance MAE = {hold_persistence['MAE']:.2f}")
+    print(f"Persistance (test 1) : MAE = {persistence['MAE']:.2f}")
 
     mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000"))
     mlflow.set_experiment(args.experiment)
@@ -92,21 +121,26 @@ def main():
         with mlflow.start_run(run_name=f"{name}-tendance") as run:
             model.fit(X_train, y_train)
             s = scores(y_test, model.predict(X_test))
+            hold = scores(holdout[TARGET], model.predict(holdout[FEATURES])) if holdout is not None else None
             mlflow.log_params({
                 "model": type(model).__name__, "features": ",".join(FEATURES),
                 "horizon_minutes": 5, "split": method, "training_samples": len(train),
                 "testing_samples": len(test), "data_file": str(data_path),
                 "data_sha256": metadata.get("sha256", "inconnu"),
+                "extra_periods": len(extra_paths), "holdout_periods": len(holdout_paths),
                 **({k: v for k, v in model.get_params().items()
                     if k in ("n_estimators", "max_depth", "min_samples_leaf")}),
             })
             mlflow.log_metrics({**s, "persistence_MAE": persistence["MAE"],
                                 "improvement_vs_persistence_pct":
-                                    100 * (persistence["MAE"] - s["MAE"]) / persistence["MAE"]})
+                                    100 * (persistence["MAE"] - s["MAE"]) / persistence["MAE"],
+                                **({"holdout_MAE": hold["MAE"], "holdout_persistence_MAE": hold_persistence["MAE"]}
+                                   if hold else {})})
             info = mlflow.sklearn.log_model(model, name="model", input_example=X_train.head(3),
                                             skops_trusted_types=["sklearn.tree._tree.Tree"])
             results.append({"name": name, "run_id": run.info.run_id, "model_uri": info.model_uri, **s})
-            print(f"{name:20s} : MAE = {s['MAE']:.2f} | RMSE = {s['RMSE']:.2f} | R2 = {s['R2']:.3f}")
+            print(f"{name:20s} : MAE = {s['MAE']:.2f} | RMSE = {s['RMSE']:.2f} | R2 = {s['R2']:.3f}"
+                  + (f" | repos reel : MAE = {hold['MAE']:.2f}" if hold else ""))
 
     best = min(results, key=lambda r: r["MAE"])
     valid = best["MAE"] < persistence["MAE"]
