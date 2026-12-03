@@ -1,4 +1,4 @@
-"""Run the Dynatrace SLO-risk pilot training pipeline."""
+"""Run the Dynatrace SLO-risk XGBoost training pipeline."""
 import sys
 from pathlib import Path
 
@@ -8,5 +8,5 @@ from train_slo import main  # noqa: E402
 
 
 if __name__ == "__main__":
-    print("Training the Dynatrace 60-minute SLO-risk pilot")
+    print("Training the Dynatrace 60-minute XGBoost SLO-risk pilot")
     main()

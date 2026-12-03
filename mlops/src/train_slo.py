@@ -1,4 +1,4 @@
-"""Train a pilot Random Forest for 60-minute Dynatrace event risk."""
+"""Train a pilot XGBoost classifier for 60-minute Dynatrace event risk."""
 import argparse
 import json
 import re
@@ -8,8 +8,8 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import brier_score_loss, precision_score, recall_score, roc_auc_score
+from xgboost import XGBClassifier, __version__ as XGBOOST_VERSION
 
 from slo_features import FEATURES, features_from_metrics
 
@@ -216,14 +216,26 @@ def load_training_data(cpu_path, service_path, events_path, workload, service):
     )
 
 
-def make_model():
-    return RandomForestClassifier(
+def make_model(labels):
+    label_values = np.asarray(labels, dtype=int)
+    positive_count = int(np.count_nonzero(label_values == 1))
+    negative_count = int(np.count_nonzero(label_values == 0))
+    if positive_count == 0 or negative_count == 0:
+        raise ValueError("XGBoost training requires both positive and negative labels.")
+    return XGBClassifier(
         n_estimators=300,
-        max_depth=6,
-        min_samples_leaf=3,
-        class_weight="balanced_subsample",
+        max_depth=3,
+        learning_rate=0.05,
+        min_child_weight=3,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        scale_pos_weight=negative_count / positive_count,
+        objective="binary:logistic",
+        eval_metric="logloss",
+        tree_method="hist",
         random_state=42,
-        n_jobs=-1,
+        n_jobs=1,
+        verbosity=0,
     )
 
 
@@ -336,7 +348,7 @@ def main():
 
     test_scores = None
     test_positive_count = int(labels.iloc[test_indices].sum())
-    evaluation_model = make_model()
+    evaluation_model = make_model(train_labels)
     evaluation_model.fit(train_features, train_labels)
     if len(test_indices):
         test_scores = evaluate(
@@ -348,21 +360,23 @@ def main():
     final_synthetic_features = make_synthetic_positives(
         features, args.synthetic_positive_samples
     )
-    final_model = make_model()
-    final_model.fit(
-        pd.concat([features, final_synthetic_features], ignore_index=True),
-        pd.concat(
-            [labels, pd.Series(np.ones(len(final_synthetic_features), dtype=int))],
-            ignore_index=True,
-        ),
+    final_training_features = pd.concat(
+        [features, final_synthetic_features], ignore_index=True
     )
+    final_training_labels = pd.concat(
+        [labels, pd.Series(np.ones(len(final_synthetic_features), dtype=int))],
+        ignore_index=True,
+    )
+    final_model = make_model(final_training_labels)
+    final_model.fit(final_training_features, final_training_labels)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     model_path = args.output_dir / "slo_risk_model.pkl"
     info_path = args.output_dir / "slo_model_info.json"
     joblib.dump(final_model, model_path)
 
     info = {
-        "model": "RandomForestClassifier",
+        "model": "XGBClassifier",
+        "model_library_version": XGBOOST_VERSION,
         "features": FEATURES,
         "horizon_minutes": 60,
         "slo_target": "At least 99% successful requests in a 30-minute window",

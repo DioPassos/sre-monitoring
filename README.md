@@ -3,7 +3,7 @@
 Projeto mantido por [DioPassos](https://github.com/diopassos).
 
 Este projeto usa CSVs exportados do Dynatrace Playground para estimar, com um
-ensemble Random Forest, um score experimental de risco de violação do SLO nos
+ensemble XGBoost, um score experimental de risco de violação do SLO nos
 próximos 60 minutos e publica o resultado para Prometheus/Grafana.
 
 ## Piloto Dynatrace: risco relacionado ao SLO
@@ -32,7 +32,7 @@ assume que a taxa futura de falhas passará de 1%; nenhum valor futuro sintétic
 holdout cronológico usa dados históricos reais, mas como não contém rótulos
 positivos do cart, só permite observar falsos alarmes e não mede a capacidade
 de detectar violações. Os cenários são regras ilustrativas, não observações de
-produção. Portanto, o score do Random Forest é **experimental e não calibrado**;
+produção. Portanto, o score do XGBoost é **experimental e não calibrado**;
 não representa uma probabilidade
 confiável de quebra do SLO e não deve ser usado sozinho para decisões
 operacionais.

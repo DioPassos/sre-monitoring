@@ -2,7 +2,7 @@
   "title": "SRE Monitoring - Dynatrace Playground - Risco de SLO",
   "uid": "sre-monitoring-slo",
   "schemaVersion": 39,
-  "version": 5,
+  "version": 6,
   "editable": true,
   "time": {
     "from": "now-6h",
@@ -231,7 +231,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Este dashboard apresenta o piloto de risco de SLO para dados exportados do **Dynatrace Playground**, usando um ensemble **Random Forest**. O horizonte é de 60 minutos; o SLO avaliado usa uma janela de 30 minutos.\n\nA linha `demo_synthetic` foi criada com métricas sintéticas somente para visualização. O score é experimental, **não é uma probabilidade calibrada nem risco operacional real**. Envie dados pela API para substituir a demonstração."
+        "content": "Este dashboard apresenta o piloto de risco de SLO para dados exportados do **Dynatrace Playground**, usando um ensemble **XGBoost**. O horizonte é de 60 minutos; o SLO avaliado usa uma janela de 30 minutos.\n\nA linha `demo_synthetic` foi criada com métricas sintéticas somente para visualização. O score é experimental, **não é uma probabilidade calibrada nem risco operacional real**. Envie dados pela API para substituir a demonstração."
       }
     },
     {

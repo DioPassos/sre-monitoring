@@ -112,7 +112,7 @@ def predict_slo(observation: SLOObservation):
         ),
         "probability_calibrated": False,
         "observed_failure_rate_5m_percent": round(features["failure_rate_pct"], 4),
-        "model": slo_model_info.get("model", "RandomForestClassifier"),
+        "model": slo_model_info.get("model", "XGBClassifier"),
     }
 
 

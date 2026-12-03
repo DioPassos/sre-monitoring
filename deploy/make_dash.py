@@ -127,7 +127,7 @@ panels = [
             "content": (
                 "Este dashboard apresenta o piloto de risco de SLO para dados "
                 "exportados do **Dynatrace Playground**, usando um ensemble "
-                "**Random Forest**. O horizonte é de 60 minutos; o SLO avaliado "
+                "**XGBoost**. O horizonte é de 60 minutos; o SLO avaliado "
                 "usa uma janela de 30 minutos.\n\n"
                 "A linha `demo_synthetic` foi criada com métricas sintéticas "
                 "somente para visualização. O score é experimental, **não é "
@@ -164,7 +164,7 @@ dashboard = {
     "title": "SRE Monitoring - Dynatrace Playground - Risco de SLO",
     "uid": "sre-monitoring-slo",
     "schemaVersion": 39,
-    "version": 5,
+    "version": 6,
     "editable": True,
     "time": {"from": "now-6h", "to": "now"},
     "refresh": "15s",
