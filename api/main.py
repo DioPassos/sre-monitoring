@@ -1,13 +1,6 @@
-"""API de prediction du CPU a 5 minutes (AI Cloud Monitoring).
-
-Les features sont calculees par mlops/src/features.py, le meme fichier
-que celui de l'entrainement : l'API et le modele voient la meme chose.
-"""
+"""API de estimativa de risco SLO para o SRE Monitoring."""
 import json
-import os
 import sys
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
 import joblib
@@ -19,109 +12,139 @@ from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR / "mlops" / "src"))
-from features import CPU_QUERY, CPU_QUERY_OFFSET, FEATURES, live_features  # noqa: E402
+from slo_features import FEATURES as SLO_FEATURES, features_from_metrics  # noqa: E402
 
-MODEL_PATH = BASE_DIR / "mlops" / "models" / "cpu_model.pkl"
-INFO_PATH = BASE_DIR / "mlops" / "models" / "model_info.json"
-PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://127.0.0.1:9090/api/v1/query")
+SLO_MODEL_PATH = BASE_DIR / "mlops" / "models" / "slo_risk_model.pkl"
+SLO_INFO_PATH = BASE_DIR / "mlops" / "models" / "slo_model_info.json"
 
-model = joblib.load(MODEL_PATH)
-model_info = json.loads(INFO_PATH.read_text()) if INFO_PATH.exists() else {"version": "inconnue", "run_id": "inconnu"}
+slo_model = joblib.load(SLO_MODEL_PATH) if SLO_MODEL_PATH.exists() else None
+slo_model_info = json.loads(SLO_INFO_PATH.read_text()) if SLO_INFO_PATH.exists() else {}
+HORIZON_MINUTES = int(slo_model_info.get("horizon_minutes", 60))
+DEMO_SERVICE_NAME = "astroshop-cart"
 
-app = FastAPI(title="AI Cloud Monitoring API")
+app = FastAPI(title="SRE Monitoring API")
 
-# Metriques publiees pour Prometheus / Grafana
-AI_PREDICTED_CPU = Gauge("ai_predicted_cpu_usage_percent", "CPU moyen predit pour les 5 prochaines minutes (%)")
-AI_CURRENT_CPU = Gauge("ai_current_cpu_usage_percent", "CPU moyen des 5 dernieres minutes (%)")
-AI_CPU_CHANGE_1M = Gauge("ai_cpu_change_1m", "Variation du CPU sur 1 minute (points de %)")
-AI_CPU_CHANGE_5M = Gauge("ai_cpu_change_5m", "Variation du CPU sur 5 minutes (points de %)")
-AI_PROMETHEUS_UP = Gauge("ai_prometheus_reachable", "1 si l'API arrive a lire Prometheus, sinon 0")
-AI_MODEL_INFO = Gauge("ai_model_info", "Version du modele en service (valeur toujours 1)", ["version", "run_id"])
-AI_MODEL_INFO.labels(version=str(model_info.get("version")), run_id=str(model_info.get("run_id"))).set(1)
-
-
-class Features(BaseModel):
-    cpu_usage_percent: float = Field(ge=0, le=100)
-    cpu_change_1m: float = Field(ge=-100, le=100)
-    cpu_change_5m: float = Field(ge=-100, le=100)
-
-
-def predict_cpu(features):
-    frame = pd.DataFrame([features])[FEATURES]
-    return min(100.0, max(0.0, float(model.predict(frame)[0])))
+AI_SLO_RISK = Gauge(
+    "ai_slo_risk_score_percent",
+    "Score proxy nao calibrado de risco SLO para os proximos 60 minutos",
+    ["service", "data_source"],
+)
+AI_SLO_MODEL_LOADED = Gauge("ai_slo_model_loaded", "1 se o modelo SLO estiver carregado")
+AI_SLO_PREDICTION_AVAILABLE = Gauge(
+    "ai_slo_prediction_available", "1 quando existe um score SLO publicado"
+)
+AI_SLO_MODEL_LOADED.set(1 if slo_model is not None else 0)
+AI_SLO_PREDICTION_AVAILABLE.set(0)
+DEMO_DATA_ACTIVE = False
 
 
-def prometheus_value(query):
-    url = f"{PROMETHEUS_URL}?{urllib.parse.urlencode({'query': query})}"
-    with urllib.request.urlopen(url, timeout=5) as response:
-        results = json.loads(response.read().decode())["data"]["result"]
-    if not results:
-        raise ValueError(f"aucune valeur pour : {query}")
-    return float(results[0]["value"][1])
+class SLOObservation(BaseModel):
+    service_name: str = Field(default=DEMO_SERVICE_NAME, min_length=1, max_length=128)
+    cpu_usage_m: float = Field(ge=0)
+    cpu_requests_m: float = Field(gt=0)
+    cpu_throttled_mcores: float = Field(ge=0)
+    mem_usage_bytes: float = Field(ge=0)
+    mem_limits_bytes: float = Field(gt=0)
+    total_requests_5m: float = Field(gt=0)
+    failures: float = Field(ge=0)
+    rt_p95_us: float = Field(ge=0)
+    rt_p99_us: float = Field(ge=0)
 
 
-def read_live_features():
-    return live_features(
-        prometheus_value(CPU_QUERY),
-        prometheus_value(CPU_QUERY_OFFSET.format(offset="1m")),
-        prometheus_value(CPU_QUERY_OFFSET.format(offset="5m")),
-    )
+def predict_slo_risk(observation: SLOObservation):
+    if slo_model is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Modelo SLO indisponivel. Execute o treino antes de usar este endpoint.",
+        )
+    metrics = observation.model_dump()
+    if metrics["failures"] > metrics["total_requests_5m"]:
+        raise HTTPException(
+            status_code=422,
+            detail="Falhas nao podem exceder o volume de requisicoes.",
+        )
+    features = features_from_metrics(metrics)
+    frame = pd.DataFrame([features])[SLO_FEATURES]
+    positive_index = list(slo_model.classes_).index(1)
+    probability = float(slo_model.predict_proba(frame)[0][positive_index])
+    return probability, features
 
 
 @app.get("/")
 def home():
-    return {"message": "AI Cloud Monitoring API is running", "model_version": model_info.get("version")}
+    return {"message": "SRE Monitoring API is running"}
 
 
 @app.get("/health")
 def health():
-    try:
-        prometheus_value(CPU_QUERY)
-        prometheus_ok = True
-    except Exception:
-        prometheus_ok = False
+    model_loaded = slo_model is not None
     return {
-        "status": "healthy" if prometheus_ok else "degraded",
-        "model_loaded": model is not None,
-        "model_version": model_info.get("version"),
-        "prometheus_reachable": prometheus_ok,
+        "status": "healthy" if model_loaded else "degraded",
+        "slo_model_loaded": model_loaded,
+        "slo_model": slo_model_info,
     }
 
 
-@app.post("/predict")
-def predict(features: Features):
+@app.post("/predict-slo")
+def predict_slo(observation: SLOObservation):
+    global DEMO_DATA_ACTIVE
+    probability, features = predict_slo_risk(observation)
+    score_percent = round(probability * 100, 2)
+    if DEMO_DATA_ACTIVE and observation.service_name == DEMO_SERVICE_NAME:
+        AI_SLO_RISK.remove(DEMO_SERVICE_NAME, "demo_synthetic")
+        DEMO_DATA_ACTIVE = False
+    AI_SLO_RISK.labels(
+        service=observation.service_name,
+        data_source="api_input",
+    ).set(score_percent)
+    AI_SLO_PREDICTION_AVAILABLE.set(1)
     return {
-        "predicted_cpu_usage_percent": round(predict_cpu(features.model_dump()), 2),
-        "prediction_horizon": "5 minutes",
-        "model_version": model_info.get("version"),
-    }
-
-
-@app.get("/predict-live")
-def predict_live():
-    try:
-        features = read_live_features()
-    except Exception as error:
-        raise HTTPException(status_code=503, detail=f"Lecture Prometheus impossible : {error}")
-    return {
-        **{name: round(value, 2) for name, value in features.items()},
-        "predicted_cpu_usage_percent": round(predict_cpu(features), 2),
-        "prediction_horizon": "5 minutes",
-        "model_version": model_info.get("version"),
+        "service_name": observation.service_name,
+        "risk_score": round(probability, 4),
+        "risk_score_percent": score_percent,
+        "horizon_minutes": HORIZON_MINUTES,
+        "slo_target": ">=99% requisicoes bem-sucedidas em uma janela de 30 minutos",
+        "data_source": "api_input",
+        "label_source": (
+            "Falhas >1% medidas na janela futura de 60 minutos ou eventos "
+            "AVAILABILITY/ERROR relacionados ao servico; o treino inclui exemplos "
+            "sinteticos e nao confirma uma violacao SLO"
+        ),
+        "probability_calibrated": False,
+        "observed_failure_rate_5m_percent": round(features["failure_rate_pct"], 4),
+        "model": slo_model_info.get("model", "RandomForestClassifier"),
     }
 
 
 @app.get("/metrics")
 def prometheus_metrics():
-    # Toujours 200 : si Prometheus est momentanement indisponible, on le signale
-    # par ai_prometheus_reachable = 0 au lieu de faire tomber la cible.
-    try:
-        features = read_live_features()
-        AI_CURRENT_CPU.set(features["cpu_usage_percent"])
-        AI_CPU_CHANGE_1M.set(features["cpu_change_1m"])
-        AI_CPU_CHANGE_5M.set(features["cpu_change_5m"])
-        AI_PREDICTED_CPU.set(predict_cpu(features))
-        AI_PROMETHEUS_UP.set(1)
-    except Exception:
-        AI_PROMETHEUS_UP.set(0)
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+def publish_demo_prediction():
+    global DEMO_DATA_ACTIVE
+    if slo_model is None:
+        return
+
+    observation = SLOObservation(
+        service_name=DEMO_SERVICE_NAME,
+        cpu_usage_m=41.5,
+        cpu_requests_m=150.0,
+        cpu_throttled_mcores=28.0,
+        mem_usage_bytes=1_637_456_281.6,
+        mem_limits_bytes=2_684_354_560.0,
+        total_requests_5m=1000.0,
+        failures=10.0,
+        rt_p95_us=32_500.0,
+        rt_p99_us=438_500.0,
+    )
+    probability, _ = predict_slo_risk(observation)
+    AI_SLO_RISK.labels(
+        service=DEMO_SERVICE_NAME,
+        data_source="demo_synthetic",
+    ).set(round(probability * 100, 2))
+    AI_SLO_PREDICTION_AVAILABLE.set(1)
+    DEMO_DATA_ACTIVE = True
+
+
+publish_demo_prediction()

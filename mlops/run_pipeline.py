@@ -1,34 +1,12 @@
-import subprocess
+"""Run the Dynatrace SLO-risk pilot training pipeline."""
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "mlops" / "src"))
+from train_slo import main  # noqa: E402
 
-SCRIPTS = [
-    "mlops/src/export_metrics.py",
-    "mlops/src/prepare_data.py",
-    "mlops/src/create_features.py",
-    "mlops/src/train.py",
-]
 
-print("\n===================================")
-print(" AI CLOUD MONITORING - MLOPS PIPELINE")
-print("===================================\n")
-
-for script in SCRIPTS:
-    print(f"\n>>> Running {script}\n")
-
-    result = subprocess.run(
-        [sys.executable, script],
-        cwd=ROOT
-    )
-
-    if result.returncode != 0:
-        print(f"\nPIPELINE FAILED at {script}")
-        sys.exit(result.returncode)
-
-    print(f"\nSUCCESS: {script}")
-
-print("\n===================================")
-print(" MLOPS PIPELINE COMPLETED")
-print("===================================")
+if __name__ == "__main__":
+    print("Training the Dynatrace 60-minute SLO-risk pilot")
+    main()

@@ -1,0 +1,282 @@
+{
+  "title": "SRE Monitoring - Dynatrace Playground - Risco de SLO",
+  "uid": "sre-monitoring-slo",
+  "schemaVersion": 39,
+  "version": 5,
+  "editable": true,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "15s",
+  "tags": [
+    "dynatrace",
+    "dynatrace-playground",
+    "slo",
+    "demo"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Probabilidade estimada de violação do SLO — próximos 60 min",
+      "description": "Estimativa percentual do modelo para cada serviço; não é calibrada. Confira a coluna de origem: demo_synthetic identifica a linha criada apenas para demonstração.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cg66h733crp4wd"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 15,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 30
+              },
+              {
+                "color": "orange",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
+          "custom": {
+            "cellOptions": {
+              "type": "color-background"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Probabilidade estimada (%)",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "renameByName": {
+              "service": "Serviço",
+              "data_source": "Origem",
+              "Value": "Probabilidade estimada (%)"
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cg66h733crp4wd"
+          },
+          "expr": "ai_slo_risk_score_percent",
+          "format": "table",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Modelo SLO carregado",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cg66h733crp4wd"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NÃO",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "SIM",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cg66h733crp4wd"
+          },
+          "expr": "ai_slo_model_loaded"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Score disponível",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cg66h733crp4wd"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NÃO",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "SIM",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cg66h733crp4wd"
+          },
+          "expr": "ai_slo_prediction_available"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "Dynatrace Playground — demonstração",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cg66h733crp4wd"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 4,
+        "w": 9,
+        "h": 8
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Este dashboard apresenta o piloto de risco de SLO para dados exportados do **Dynatrace Playground**, usando um ensemble **Random Forest**. O horizonte é de 60 minutos; o SLO avaliado usa uma janela de 30 minutos.\n\nA linha `demo_synthetic` foi criada com métricas sintéticas somente para visualização. O score é experimental, **não é uma probabilidade calibrada nem risco operacional real**. Envie dados pela API para substituir a demonstração."
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Estimativa de risco SLO ao longo do tempo",
+      "description": "Séries separadas por serviço e origem. O score não é calibrado; a origem demo_synthetic indica dados de visualização.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cg66h733crp4wd"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cg66h733crp4wd"
+          },
+          "expr": "ai_slo_risk_score_percent",
+          "legendFormat": "{{service}} — {{data_source}}"
+        }
+      ]
+    }
+  ]
+}

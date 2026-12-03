@@ -1,53 +1,50 @@
 {
-  "__inputs": [
-    {
-      "name": "DS_PROMETHEUS",
-      "label": "Prometheus",
-      "type": "datasource",
-      "pluginId": "prometheus",
-      "pluginName": "Prometheus"
-    }
-  ],
-  "title": "AI Cloud Monitoring",
-  "uid": "ai-cloud-monitoring",
+  "title": "SRE Monitoring - Dynatrace Playground - Risco de SLO",
+  "uid": "sre-monitoring-slo",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 5,
   "editable": true,
   "time": {
-    "from": "now-30m",
+    "from": "now-6h",
     "to": "now"
   },
   "refresh": "15s",
   "tags": [
-    "mlops",
-    "ai-cloud-monitoring"
+    "dynatrace",
+    "dynatrace-playground",
+    "slo",
+    "demo"
   ],
   "panels": [
     {
       "id": 1,
-      "type": "gauge",
-      "title": "CPU moyen 5 min (vu par l'IA)",
+      "type": "table",
+      "title": "Probabilidade estimada de violação do SLO — próximos 60 min",
+      "description": "Estimativa percentual do modelo para cada serviço; não é calibrada. Confira a coluna de origem: demo_synthetic identifica a linha criada apenas para demonstração.",
       "datasource": {
         "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
+        "uid": "cg66h733crp4wd"
       },
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 5,
-        "h": 7
+        "w": 15,
+        "h": 8
       },
       "fieldConfig": {
         "defaults": {
           "unit": "percent",
-          "min": 0,
-          "max": 100,
+          "decimals": 0,
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
                 "color": "green",
                 "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 30
               },
               {
                 "color": "orange",
@@ -58,266 +55,69 @@
                 "value": 80
               }
             ]
+          },
+          "custom": {
+            "cellOptions": {
+              "type": "color-background"
+            }
           }
         },
         "overrides": []
       },
       "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Probabilidade estimada (%)",
+            "desc": true
+          }
+        ]
       },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "job": true
+            },
+            "renameByName": {
+              "service": "Serviço",
+              "data_source": "Origem",
+              "Value": "Probabilidade estimada (%)"
+            }
+          }
+        }
+      ],
       "targets": [
         {
           "refId": "A",
           "datasource": {
             "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
+            "uid": "cg66h733crp4wd"
           },
-          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])))"
+          "expr": "ai_slo_risk_score_percent",
+          "format": "table",
+          "instant": true
         }
       ]
     },
     {
       "id": 2,
-      "type": "gauge",
-      "title": "RAM utilisée",
+      "type": "stat",
+      "title": "Modelo SLO carregado",
       "datasource": {
         "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 5,
-        "y": 0,
-        "w": 5,
-        "h": 7
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "max": 100,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 60
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)"
-        }
-      ]
-    },
-    {
-      "id": 3,
-      "type": "gauge",
-      "title": "Disque utilisé (/)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 10,
-        "y": 0,
-        "w": 5,
-        "h": 7
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "max": 100,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 60
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "100 * (1 - node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"})"
-        }
-      ]
-    },
-    {
-      "id": 4,
-      "type": "gauge",
-      "title": "Prédiction IA : CPU dans 5 min",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
+        "uid": "cg66h733crp4wd"
       },
       "gridPos": {
         "x": 15,
         "y": 0,
         "w": 5,
-        "h": 7
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "max": 100,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 60
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "ai_predicted_cpu_usage_percent"
-        }
-      ]
-    },
-    {
-      "id": 5,
-      "type": "stat",
-      "title": "Modèle en service",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 20,
-        "y": 0,
-        "w": 4,
         "h": 4
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "blue"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "textMode": "name",
-        "colorMode": "background",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "ai_model_info",
-          "legendFormat": "version {{version}}"
-        }
-      ]
-    },
-    {
-      "id": 6,
-      "type": "stat",
-      "title": "L'API lit Prometheus",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 20,
-        "y": 4,
-        "w": 4,
-        "h": 3
       },
       "fieldConfig": {
         "defaults": {
@@ -326,11 +126,11 @@
               "type": "value",
               "options": {
                 "0": {
-                  "text": "NON",
+                  "text": "NÃO",
                   "color": "red"
                 },
                 "1": {
-                  "text": "OUI",
+                  "text": "SIM",
                   "color": "green"
                 }
               }
@@ -354,206 +154,43 @@
           "refId": "A",
           "datasource": {
             "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
+            "uid": "cg66h733crp4wd"
           },
-          "expr": "ai_prometheus_reachable"
+          "expr": "ai_slo_model_loaded"
         }
       ]
     },
     {
-      "id": 7,
-      "type": "timeseries",
-      "title": "CPU réel et prédiction de l'IA (pour dans 5 min)",
-      "description": "La prédiction est en avance de 5 minutes : elle annonce la moyenne des 5 prochaines minutes.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 7,
-        "w": 24,
-        "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "max": 100
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "ai_current_cpu_usage_percent",
-          "legendFormat": "CPU réel (moyenne 5 min)"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "ai_predicted_cpu_usage_percent",
-          "legendFormat": "Prédiction de l'IA pour dans 5 min"
-        }
-      ]
-    },
-    {
-      "id": 8,
-      "type": "timeseries",
-      "title": "Vérification : prédiction faite 5 min avant vs réalité",
-      "description": "Si les deux courbes se superposent, l'IA avait vu juste.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 16,
-        "w": 24,
-        "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "max": 100
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "ai_current_cpu_usage_percent",
-          "legendFormat": "CPU réel"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "ai_predicted_cpu_usage_percent offset 5m",
-          "legendFormat": "Prédiction faite 5 min avant"
-        }
-      ]
-    },
-    {
-      "id": 9,
-      "type": "timeseries",
-      "title": "Erreur réelle : IA vs persistance (points de %)",
-      "description": "Plus la courbe est basse, meilleure est la prédiction. L'IA doit rester sous la persistance.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 25,
-        "w": 16,
-        "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "min": 0,
-          "decimals": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "abs(ai_current_cpu_usage_percent - (ai_predicted_cpu_usage_percent offset 5m))",
-          "legendFormat": "Erreur de l'IA"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "abs(ai_current_cpu_usage_percent - (ai_current_cpu_usage_percent offset 5m))",
-          "legendFormat": "Erreur de la persistance (ce sera comme maintenant)"
-        }
-      ]
-    },
-    {
-      "id": 10,
+      "id": 3,
       "type": "stat",
-      "title": "Espace disque libre prévu dans 3 jours",
-      "description": "Tendance des 6 dernières heures prolongée en ligne droite (predict_linear, sans IA). Négatif = disque plein avant 3 jours.",
+      "title": "Score disponível",
       "datasource": {
         "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
+        "uid": "cg66h733crp4wd"
       },
       "gridPos": {
-        "x": 16,
-        "y": 25,
-        "w": 8,
-        "h": 9
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 0
-              },
-              {
-                "color": "green",
-                "value": 2000000000
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "NÃO",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "SIM",
+                  "color": "green"
+                }
               }
-            ]
-          }
+            }
+          ]
         },
         "overrides": []
       },
@@ -572,9 +209,72 @@
           "refId": "A",
           "datasource": {
             "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
+            "uid": "cg66h733crp4wd"
           },
-          "expr": "predict_linear(node_filesystem_avail_bytes{mountpoint=\"/\"}[6h], 3 * 24 * 3600)"
+          "expr": "ai_slo_prediction_available"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "Dynatrace Playground — demonstração",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cg66h733crp4wd"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 4,
+        "w": 9,
+        "h": 8
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Este dashboard apresenta o piloto de risco de SLO para dados exportados do **Dynatrace Playground**, usando um ensemble **Random Forest**. O horizonte é de 60 minutos; o SLO avaliado usa uma janela de 30 minutos.\n\nA linha `demo_synthetic` foi criada com métricas sintéticas somente para visualização. O score é experimental, **não é uma probabilidade calibrada nem risco operacional real**. Envie dados pela API para substituir a demonstração."
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Estimativa de risco SLO ao longo do tempo",
+      "description": "Séries separadas por serviço e origem. O score não é calibrado; a origem demo_synthetic indica dados de visualização.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cg66h733crp4wd"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cg66h733crp4wd"
+          },
+          "expr": "ai_slo_risk_score_percent",
+          "legendFormat": "{{service}} — {{data_source}}"
         }
       ]
     }

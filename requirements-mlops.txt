@@ -1,2 +1,0 @@
--r requirements.txt
-mlflow==3.18.0

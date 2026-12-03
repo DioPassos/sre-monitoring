@@ -2,11 +2,9 @@
 __pycache__
 *.pyc
 *.log
-mlflow.db
-mlartifacts
-mlops/data
+CPU,memoria.csv
+erro,volume,latencia.csv
+eventos.csv
 .git
-.venv-jenkins
-mlops/reference
 deploy
 *.bak
