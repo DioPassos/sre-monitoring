@@ -10,8 +10,10 @@ __pycache__/
 CPU,memoria.csv
 erro,volume,latencia.csv
 eventos.csv
+/data/dynatrace/
 
 # Modelos locais gerados pelo treino
 *.bak
 mlops/models/*.pkl
 mlops/models/slo_model_info.json
+/mlops/models/dynatrace_pilot/

@@ -43,6 +43,190 @@ exemplo, `15.704,10` e `1,13K`) são convertidos durante a leitura. Pontos com
 métricas ausentes são excluídos, e os timestamps dos três arquivos precisam
 estar alinhados.
 
+## Piloto Dynatrace API: SLO do namespace astroshop
+
+O novo piloto de coleta usa o SLI de entrada do serviço `astroshop-frontend`
+(`SERVICE-39720C1E0047A5C0`), dentro do namespace `astroshop`. O SLO acordado é
+99,95% em janela móvel de 30 dias. A taxa de falhas de cada bucket de cinco
+minutos é `erros 5xx / requisições`; um bucket acima de 0,05% é marcado como
+violação. Outros serviços do namespace não são somados ao SLI para evitar
+contar a mesma transação em vários microsserviços.
+
+Configure `DT_BASE_URL` com o domínio `.live.dynatrace.com` e `DT_API_TOKEN`
+com um token de leitura que tenha `metrics.read`; para coletar problemas, o
+token também precisa de `problems.read`. O token deve ficar apenas no ambiente
+local. Para consultar o histórico:
+
+```bash
+export DT_BASE_URL="https://wkf10640.live.dynatrace.com"
+read -s -p "Dynatrace token: " DT_API_TOKEN
+echo
+export DT_API_TOKEN
+./.venv/bin/python integrations/collect_slo_history.py
+```
+
+O coletor grava dois CSVs locais, ambos ignorados pelo Git:
+
+- `data/dynatrace/astroshop_frontend_sli_30d_hourly.csv`: série horária usada
+  para calcular a taxa e o consumo do error budget dos 30 dias.
+- `data/dynatrace/astroshop_frontend_sli_5m_available.csv`: série de cinco
+  minutos disponível na retenção de alta resolução do tenant. A coleta para
+  quando o Dynatrace retorna resolução horária para um período mais antigo.
+
+O CSV de cinco minutos contém rótulos exploratórios: três ou mais buckets
+violados nos próximos 60 minutos e, separadamente, ao menos uma janela de uma
+hora com três ou mais buckets violados nos próximos 180 minutos. Esses rótulos
+indicam risco de degradação/burn; não significam, por si só, que o SLO móvel de
+30 dias já foi perdido. A coleta não treina nem substitui o modelo CSV legado.
+
+Para coletar as features Kubernetes do namespace alinhadas aos timestamps do
+CSV de SLI, execute:
+
+```bash
+./.venv/bin/python integrations/collect_slo_features.py
+```
+
+O arquivo `data/dynatrace/astroshop_frontend_features_5m.csv` contém somas das
+séries por timestamp e a quantidade de séries que contribuíram para cada soma.
+Também coleta erros 4xx do `astroshop-frontend`, filtrados pelo ID do serviço.
+Inclui p95/p99 de resposta do serviço em milissegundos e contagem de eventos
+Kubernetes `CrashLoopBackOff` do tipo `Warning`, filtrados pelo namespace.
+Buckets sem observações ficam vazios, não são preenchidos com zero. Pods são
+filtrados para `Ready` e `Running`; métricas sem resolução 5m em algum trecho
+são deixadas ausentes nesse trecho e reportadas no terminal. O coletor não
+inclui rótulos futuros no CSV de features; a junção para treino deve usar
+`timestamp_utc` e validar a cobertura antes de treinar.
+
+Para coletar problemas Dynatrace do mesmo período e relacionados ao serviço:
+
+```bash
+./.venv/bin/python integrations/collect_slo_problems.py
+```
+
+O arquivo `data/dynatrace/astroshop_frontend_problems_30d.csv` mantém horários
+em UTC e inclui problemas cujo ID de entidade afetada ou causa raiz corresponda
+ao serviço frontend. Esses problemas são evidência operacional separada: ainda
+não substituem nem alteram os rótulos de SLO baseados em 5xx. A validação deve
+considerar categoria, entidade afetada e sobreposição temporal antes de usar
+problemas como rótulos adicionais.
+
+Para criar o dataset combinado para análise offline:
+
+```bash
+./.venv/bin/python integrations/build_slo_feature_dataset.py
+```
+
+O arquivo `data/dynatrace/astroshop_frontend_slo_training_5m.csv` combina o
+SLI, as features Kubernetes, a taxa de 4xx atual e móvel (ponderada por
+requisições) e os rótulos futuros. As taxas de falha 5xx móveis de 15, 30 e 60
+minutos são calculadas apenas com o bucket atual e os anteriores. 4xx é uma
+feature preditiva; não participa do SLI nem dos rótulos, que continuam
+baseados exclusivamente em 5xx. Timestamp duplicado, intervalo irregular ou
+divergência entre as séries interrompe a montagem; lacunas nos dados e rótulos
+desconhecidos permanecem vazios. Este passo prepara e valida os dados, mas
+ainda não treina o modelo.
+
+Para criar uma separação temporal exploratória:
+
+```bash
+./.venv/bin/python integrations/split_slo_dataset.py
+```
+
+O arquivo `data/dynatrace/astroshop_frontend_slo_split_5m.csv` usa os primeiros
+60% do tempo para treino, os próximos 20% para validação e os últimos 20% para
+teste. Remove 36 buckets (3h) antes de cada fronteira, evitando que os alvos
+futuros de uma partição invadam a seguinte. As sequências positivas impressas
+são agrupamentos de janelas contíguas, não incidentes independentes. Com apenas
+27 dias e poucos episódios temporais independentes, o resultado é exploratório;
+não use esse holdout como certificação de desempenho de produção.
+
+Para treinar os dois horizontes sem dados sintéticos e sem tocar no modelo
+legado:
+
+```bash
+./.venv/bin/python mlops/src/train_dynatrace_slo.py
+```
+
+O treino compara na validação SLI, infraestrutura e combinações com e sem
+features 4xx. Também compara desafios com p95/p99, OOM, reinícios e eventos
+`CrashLoopBackOff`. Ausências permanecem ausências; não são convertidas em
+zero. No teste, compara a combinação SLI + infraestrutura contra a mesma
+combinação acrescida de 4xx e os desafios de latência/container. O modelo
+candidato com 4xx é salvo em `mlops/models/dynatrace_pilot/`. O relatório
+inclui um quadro de precision/recall/FPR para diferentes thresholds medido
+somente na validação; isso é uma análise exploratória do trade-off, não uma
+seleção de limiar para alertas. OOM kills e reinícios ficam fora do modelo
+principal por serem muito esparsos; os desafiantes medem se acrescentam sinal.
+A métrica de reinícios não é equivalente a `CrashLoopBackOff`, que é coletado
+separadamente pelo motivo do evento Kubernetes.
+Os scores do XGBoost não são calibrados nem constituem probabilidades
+operacionais.
+
+Para gerar um painel HTML de replay histórico, comparando os scores de
+validação/teste com os buckets de violação 5xx, problemas Dynatrace e sinais
+que mais contribuíram para o score:
+
+```bash
+./.venv/bin/python integrations/build_slo_replay_dashboard.py
+```
+
+Abra `data/dynatrace/astroshop_frontend_replay_dashboard.html` no navegador.
+O painel é offline e não dispara alertas. Ele treina novamente os modelos
+somente com o split `train`, usando `validation` para early stopping, e não
+mostra o split de treino. As contribuições são explicações do modelo, não
+causas comprovadas; logs não fazem parte dos dados coletados.
+
+Para avaliar se os scores antecedem episódios de violação 5xx:
+
+```bash
+./.venv/bin/python integrations/evaluate_slo_early_warning.py
+```
+
+O relatório agrupa janelas de uma hora com pelo menos três buckets violados
+em episódios, mede recall por episódio, lead time mediano e sequências de
+avisos falsos para uma grade de scores, incluindo a fração do tempo em que o
+score permaneceria acima do limiar. Sequências são agrupadas somente enquanto
+buckets consecutivos permanecem acima do limiar. Problemas Dynatrace são
+anexados aos episódios, incluindo problemas iniciados até 1h/3h antes, como
+contexto de validação, não como target de treino. Os limiares e scores
+continuam exploratórios e não ativam alertas.
+
+Na execução atual, foram encontrados 25 episódios (10 em validação e 15 em
+teste); todos coincidiram com algum intervalo de problema Dynatrace. Apenas 7
+problemas começaram nas 3 horas anteriores ao episódio SLO, cerca de 3 minutos
+antes da primeira violação de 5 minutos. No teste de 1h, com score de 0,5 como
+exemplo exploratório, os modelos anteciparam 5/15 episódios (33%), com lead
+time mediano de 20 minutos; 12 sequências de score alto ocorreram durante
+episódios já em andamento. No teste de 3h, o limiar 0,2 deixou o score acima
+do limiar durante 100% do período, portanto o recall aparente de 100% não
+representa um alerta útil. Esses números são um diagnóstico do histórico
+atual, não resultados operacionais nem comparação definitiva entre modelos.
+
+Na próxima coleta, incluir novos dias e condições de tráfego diferentes,
+validar a cobertura e o alinhamento dos buckets e repetir a avaliação por
+episódio. Tratar os novos períodos como evidência temporal futura; não escolher
+um limiar de produção a partir deste replay nem considerar o score como
+probabilidade calibrada.
+
+Para consultar os descritores e dimensões das métricas usadas, incluindo
+latência e eventos Kubernetes, execute:
+
+```bash
+./.venv/bin/python integrations/discover_kubernetes_metrics.py
+```
+
+O resultado informa unidade, agregações suportadas e dimensões dos candidatos.
+O coletor usa o percentil Dynatrace e converte a latência de microssegundos para
+milissegundos; os eventos de CrashLoopBackOff são filtrados pelo motivo e tipo
+Warning.
+
+Para validar as dimensões das features candidatas no namespace `astroshop`,
+execute:
+
+```bash
+./.venv/bin/python integrations/probe_kubernetes_features.py
+```
+
 ### Treinar / atualizar o modelo
 
 Coloque ou atualize estes arquivos na raiz do repositório:
