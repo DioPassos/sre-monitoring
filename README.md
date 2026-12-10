@@ -202,11 +202,45 @@ do limiar durante 100% do período, portanto o recall aparente de 100% não
 representa um alerta útil. Esses números são um diagnóstico do histórico
 atual, não resultados operacionais nem comparação definitiva entre modelos.
 
+No retreino exploratório de 05/12/2026, usando o mesmo split histórico e o SLI
+total, o modelo combinado com 4xx obteve no teste de 1h average precision
+0,5612 (prevalência 0,1261), ROC-AUC 0,7334, precision@0,5 0,8925 e
+recall@0,5 0,4439. A avaliação por episódio permaneceu em 5/15 antecipados,
+com lead mediano de 20 minutos e 12 sequências durante episódios em andamento;
+não houve melhora nesse critério em relação ao resultado anterior. Para 3h,
+average precision foi 0,4886 contra prevalência 0,3189, com recall@0,5 de
+0,1944; os limiares baixos continuam inadequados. Este retreino não incorporou
+a amostra manual sem imagens descrita abaixo, que ainda não tem positivos nem
+cobertura temporal suficiente.
+
 Na próxima coleta, incluir novos dias e condições de tráfego diferentes,
 validar a cobertura e o alinhamento dos buckets e repetir a avaliação por
 episódio. Tratar os novos períodos como evidência temporal futura; não escolher
 um limiar de produção a partir deste replay nem considerar o score como
 probabilidade calibrada.
+
+#### SLI sem `/api/images`: amostra manual
+
+Os dados manuais disponíveis cobrem seis janelas de quatro horas, entre
+29/11/2026 e 04/12/2026: 288 buckets no total. A transformação reproduzível é:
+
+```bash
+./.venv/bin/python integrations/build_manual_no_image_sli.py
+```
+
+O script lê
+`data/dynatrace/astroshop_frontend_without_images_manual_input.csv` e grava
+`data/dynatrace/astroshop_frontend_sli_without_images_manual_5m.csv`. Os horários
+colados estavam no fuso `America/Sao_Paulo`, apesar do sufixo `Z`; o script os
+converte para UTC e registra cada bucket pelo horário de fechamento, alinhado
+ao CSV de métricas existente. A conversão foi conferida contra o bucket de
+30/11 22:05Z.
+
+Nesta amostra, todos os erros 5xx foram atribuídos a imagens: o SLI sem imagens
+tem zero erros e zero buckets violados. Como são janelas parciais e não há
+episódios positivos no alvo próprio, esses dados não validam previsão, não
+devem ser unidos ao SLI total nem usados para retreinar ou escolher limiares.
+Os dois CSVs ficam em `data/dynatrace/`, diretório local ignorado pelo Git.
 
 Para consultar os descritores e dimensões das métricas usadas, incluindo
 latência e eventos Kubernetes, execute:
